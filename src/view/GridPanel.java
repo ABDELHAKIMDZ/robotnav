@@ -2,6 +2,8 @@ package view;
 
 import javax.swing.JPanel;
 import java.awt.*;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
@@ -10,25 +12,27 @@ import model.core.Position;
 import java.util.function.BiConsumer;
 
 public class GridPanel extends JPanel {
-    
+
     private WorldState snapshot;
     private BiConsumer<Integer, Integer> onCellClicked;
-    
-    // Camera Variables
-    private int zoom = 20; // Size of cell in pixels (can be changed)
-    private int cameraX = 0; // Top-left of the view in grid coordinates
-    private int cameraY = 0;
-    
-    // For dragging
+
+    // Camera / zoom (in pixels per cell). May be fractional for auto-fit.
+    private double zoom = 20.0;
+    private double cameraX = 0; // top-left of the view in grid coordinates
+    private double cameraY = 0;
+
+    // User control flags
+    private boolean userZoomed = false; // if user manually zoomed, stop auto-fitting
+
+    // Dragging
     private int lastMouseX, lastMouseY;
     private boolean isDragging = false;
-    private boolean wasDragged = false; // Prevents placing an obstacle when dragging
+    private boolean wasDragged = false;
 
     public GridPanel() {
         this.setPreferredSize(new Dimension(800, 600));
         this.setBackground(Color.WHITE);
 
-        // --- MOUSE LISTENER FOR CLICKS & DRAGGING ---
         MouseAdapter mouseAdapter = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -41,11 +45,9 @@ public class GridPanel extends JPanel {
             @Override
             public void mouseReleased(MouseEvent e) {
                 isDragging = false;
-                // If the user didn't drag, treat it as a click
                 if (!wasDragged && onCellClicked != null && snapshot != null) {
-                    int gridX = cameraX + (e.getX() / zoom);
-                    int gridY = cameraY + (e.getY() / zoom);
-                    
+                    int gridX = (int) Math.floor(cameraX + e.getX() / zoom);
+                    int gridY = (int) Math.floor(cameraY + e.getY() / zoom);
                     if (gridX >= 0 && gridX < snapshot.grid().getWidth() &&
                         gridY >= 0 && gridY < snapshot.grid().getHeight()) {
                         onCellClicked.accept(gridX, gridY);
@@ -57,49 +59,82 @@ public class GridPanel extends JPanel {
             public void mouseDragged(MouseEvent e) {
                 if (isDragging) {
                     wasDragged = true;
-                    // Calculate how much the mouse moved
                     int dx = e.getX() - lastMouseX;
                     int dy = e.getY() - lastMouseY;
-                    
-                    // Move the camera in the OPPOSITE direction of the mouse 
-                    // (like grabbing a map and pulling it)
                     cameraX -= dx / zoom;
                     cameraY -= dy / zoom;
-                    
-                    // Clamp camera to map bounds
                     clampCamera();
-                    
                     lastMouseX = e.getX();
                     lastMouseY = e.getY();
                     repaint();
                 }
             }
         };
-        
+
         this.addMouseListener(mouseAdapter);
         this.addMouseMotionListener(mouseAdapter);
-        
-        // --- MOUSE WHEEL FOR ZOOM ---
+
+        // Mouse wheel zoom (manual zoom disables auto-fit)
         this.addMouseWheelListener((MouseWheelEvent e) -> {
-            int oldZoom = zoom;
+            userZoomed = true;
             if (e.getWheelRotation() < 0) {
-                zoom = Math.min(64, zoom + 4); // Zoom In
+                zoom = Math.min(64, zoom * 1.15);
             } else {
-                zoom = Math.max(4, zoom - 4);  // Zoom Out
+                zoom = Math.max(1, zoom / 1.15);
             }
-            // (Optional) Adjust camera to keep mouse centered on the same cell
             clampCamera();
             repaint();
         });
+
+        // Auto-fit whenever the panel is resized
+        this.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                if (!userZoomed) fitMapToScreen();
+                else { clampCamera(); repaint(); }
+            }
+        });
+    }
+
+    /** Fits the whole map into the panel, centered, and marks it auto. */
+    public void fitMapToScreen() {
+        if (snapshot == null || getWidth() <= 0 || getHeight() <= 0) return;
+
+        int mapW = snapshot.grid().getWidth();
+        int mapH = snapshot.grid().getHeight();
+
+        // Fit with a small margin
+        double margin = 20.0;
+        double zoomX = (getWidth()  - 2 * margin) / mapW;
+        double zoomY = (getHeight() - 2 * margin) / mapH;
+        zoom = Math.max(1.0, Math.min(zoomX, zoomY));
+
+        // Center the map
+        double viewW = getWidth()  / zoom;
+        double viewH = getHeight() / zoom;
+        cameraX = (mapW - viewW) / 2.0;
+        cameraY = (mapH - viewH) / 2.0;
+
+        userZoomed = false;
+        clampCamera();
+        repaint();
     }
 
     private void clampCamera() {
         if (snapshot == null) return;
-        int maxCamX = snapshot.grid().getWidth() - (getWidth() / zoom);
-        int maxCamY = snapshot.grid().getHeight() - (getHeight() / zoom);
-        
-        cameraX = Math.max(0, Math.min(cameraX, maxCamX));
-        cameraY = Math.max(0, Math.min(cameraY, maxCamY));
+        int mapW = snapshot.grid().getWidth();
+        int mapH = snapshot.grid().getHeight();
+        double viewW = getWidth()  / zoom;
+        double viewH = getHeight() / zoom;
+
+        double maxCamX = mapW - viewW;
+        double maxCamY = mapH - viewH;
+
+        if (maxCamX < 0) cameraX = maxCamX / 2.0; // center if map smaller than view
+        else cameraX = Math.max(0, Math.min(cameraX, maxCamX));
+
+        if (maxCamY < 0) cameraY = maxCamY / 2.0;
+        else cameraY = Math.max(0, Math.min(cameraY, maxCamY));
     }
 
     public void setOnCellClicked(BiConsumer<Integer, Integer> callback) {
@@ -107,25 +142,35 @@ public class GridPanel extends JPanel {
     }
 
     public void setSnapshot(WorldState snapshot) {
+        boolean first = (this.snapshot == null);
         this.snapshot = snapshot;
+        if (first) fitMapToScreen();
         this.repaint();
     }
 
-    // --- ZOOM METHODS CALLED BY CONTROLLER ---
-    public void zoomIn() { zoom = Math.min(64, zoom + 4); clampCamera(); repaint(); }
-    public void zoomOut() { zoom = Math.max(4, zoom - 4); clampCamera(); repaint(); }
-        public void resetCamera() {
-        this.zoom = 20;       // Default zoom
-        this.cameraX = 0;     // Default position
-        this.cameraY = 0;
-        this.repaint();
+    public void zoomIn() {
+        userZoomed = true;
+        zoom = Math.min(64, zoom * 1.15);
+        clampCamera(); repaint();
     }
-    // Zoom to center on a specific point (e.g., the robot)
+
+    public void zoomOut() {
+        userZoomed = true;
+        zoom = Math.max(1, zoom / 1.15);
+        clampCamera(); repaint();
+    }
+
+    public void resetCamera() {
+        userZoomed = false;
+        fitMapToScreen();
+    }
+
+    /** Center on a grid cell while preserving current zoom */
     public void centerOn(int gridX, int gridY) {
-        int cellsWide = getWidth() / zoom;
-        int cellsHigh = getHeight() / zoom;
-        cameraX = gridX - (cellsWide / 2);
-        cameraY = gridY - (cellsHigh / 2);
+        double viewW = getWidth()  / zoom;
+        double viewH = getHeight() / zoom;
+        cameraX = gridX - viewW / 2.0;
+        cameraY = gridY - viewH / 2.0;
         clampCamera();
         repaint();
     }
@@ -136,53 +181,69 @@ public class GridPanel extends JPanel {
         if (snapshot == null) return;
 
         Graphics2D g2d = (Graphics2D) g;
-        
-        // Only draw cells that are visible on screen
-        int startX = cameraX;
-        int startY = cameraY;
-        int endX = Math.min(snapshot.grid().getWidth(), startX + (getWidth() / zoom) + 2);
-        int endY = Math.min(snapshot.grid().getHeight(), startY + (getHeight() / zoom) + 2);
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-             // 1. Draw Grid Lines (Optimized for large maps)
-        g2d.setColor(Color.LIGHT_GRAY);
-        
-        // Draw lines to fill the WHOLE panel, even beyond the map edge
-        for (int x = 0; x <= getWidth(); x += zoom) {
-            g2d.drawLine(x, 0, x, getHeight());
+        int mapW = snapshot.grid().getWidth();
+        int mapH = snapshot.grid().getHeight();
+
+        // Screen position of map origin
+        int originX = (int) Math.round(-cameraX * zoom);
+        int originY = (int) Math.round(-cameraY * zoom);
+        int mapPixelW = (int) Math.round(mapW * zoom);
+        int mapPixelH = (int) Math.round(mapH * zoom);
+
+        // 1. Draw grid lines ONLY inside the map
+        g2d.setColor(new Color(220, 220, 220));
+        for (int x = 0; x <= mapW; x++) {
+            int px = originX + (int) Math.round(x * zoom);
+            g2d.drawLine(px, originY, px, originY + mapPixelH);
         }
-        for (int y = 0; y <= getHeight(); y += zoom) {
-            g2d.drawLine(0, y, getWidth(), y);
+        for (int y = 0; y <= mapH; y++) {
+            int py = originY + (int) Math.round(y * zoom);
+            g2d.drawLine(originX, py, originX + mapPixelW, py);
         }
 
-        // 2. Draw Obstacles (Only visible ones)
+        // Visible cell range
+        int startX = Math.max(0, (int) Math.floor(cameraX));
+        int startY = Math.max(0, (int) Math.floor(cameraY));
+        int endX = Math.min(mapW, (int) Math.ceil(cameraX + getWidth() / zoom));
+        int endY = Math.min(mapH, (int) Math.ceil(cameraY + getHeight() / zoom));
+
+        // 2. Draw Obstacles
         g2d.setColor(Color.DARK_GRAY);
         for (int x = startX; x < endX; x++) {
             for (int y = startY; y < endY; y++) {
                 if (snapshot.grid().isObstacle(x, y)) {
-                    g2d.fillRect((x - startX) * zoom, (y - startY) * zoom, zoom, zoom);
+                    int px = originX + (int) Math.round(x * zoom);
+                    int py = originY + (int) Math.round(y * zoom);
+                    int sz = (int) Math.ceil(zoom);
+                    g2d.fillRect(px, py, sz, sz);
                 }
             }
         }
 
         // 3. Draw Goal
         if (isVisible(snapshot.goalX(), snapshot.goalY())) {
+            int px = originX + (int) Math.round(snapshot.goalX() * zoom);
+            int py = originY + (int) Math.round(snapshot.goalY() * zoom);
+            int sz = (int) Math.ceil(zoom);
             g2d.setColor(new Color(50, 200, 50));
-            g2d.fillRect((snapshot.goalX() - startX) * zoom, (snapshot.goalY() - startY) * zoom, zoom, zoom);
+            g2d.fillRect(px, py, sz, sz);
             g2d.setColor(Color.BLACK);
-            g2d.drawRect((snapshot.goalX() - startX) * zoom, (snapshot.goalY() - startY) * zoom, zoom, zoom);
+            g2d.drawRect(px, py, sz, sz);
         }
 
         // 4. Draw Path
         if (snapshot.path() != null && !snapshot.path().isEmpty()) {
             g2d.setColor(Color.RED);
-            g2d.setStroke(new BasicStroke(3f)); 
-            
-            int prevX = (snapshot.robotX() - startX) * zoom + (zoom / 2);
-            int prevY = (snapshot.robotY() - startY) * zoom + (zoom / 2);
+            g2d.setStroke(new BasicStroke(3f));
+
+            int prevX = originX + (int) Math.round((snapshot.robotX() + 0.5) * zoom);
+            int prevY = originY + (int) Math.round((snapshot.robotY() + 0.5) * zoom);
 
             for (Position p : snapshot.path()) {
-                int nextX = (p.x() - startX) * zoom + (zoom / 2);
-                int nextY = (p.y() - startY) * zoom + (zoom / 2);
+                int nextX = originX + (int) Math.round((p.x() + 0.5) * zoom);
+                int nextY = originY + (int) Math.round((p.y() + 0.5) * zoom);
                 g2d.drawLine(prevX, prevY, nextX, nextY);
                 prevX = nextX;
                 prevY = nextY;
@@ -191,13 +252,21 @@ public class GridPanel extends JPanel {
 
         // 5. Draw Robot
         if (isVisible(snapshot.robotX(), snapshot.robotY())) {
+            int px = originX + (int) Math.round(snapshot.robotX() * zoom);
+            int py = originY + (int) Math.round(snapshot.robotY() * zoom);
+            int sz = (int) Math.ceil(zoom);
             g2d.setColor(Color.BLUE);
-            g2d.fillOval((snapshot.robotX() - startX) * zoom, (snapshot.robotY() - startY) * zoom, zoom, zoom);
+            g2d.fillOval(px, py, sz, sz);
         }
+
+        // 6. Border around the map
+        g2d.setColor(Color.BLACK);
+        g2d.setStroke(new BasicStroke(2f));
+        g2d.drawRect(originX, originY, mapPixelW, mapPixelH);
     }
-    
+
     private boolean isVisible(int x, int y) {
-        return x >= cameraX && x < cameraX + (getWidth()/zoom) + 1 &&
-               y >= cameraY && y < cameraY + (getHeight()/zoom) + 1;
+        return x >= cameraX - 1 && x < cameraX + getWidth() / zoom + 1 &&
+               y >= cameraY - 1 && y < cameraY + getHeight() / zoom + 1;
     }
 }

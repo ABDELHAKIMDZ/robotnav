@@ -67,8 +67,13 @@ public class StatusBar extends JPanel {
     public void setChronoTime(double seconds) { chronoLabel.setText(String.format("Time: %.2f s", seconds)); }
     
     public void setObstacles(int count) { obsLabel.setText("Obstacles: " + count); }
-     public void setStrtacles(int x , int y ) { obsLabel.setText("robot distination: (" + x+","+y+")"); }
-    public void setDistacles(int x , int y) { obsLabel.setText(" distination:(" + x+","+y+")"); }
+  
+public void setRobotPos(int x, int y) {
+    strLabel.setText("robot position : (" + x + "," + y + ")");
+}
 
+public void setGoalPos(int x, int y) {
+    disLabel.setText("destination position : (" + x + "," + y + ")");
+}
      
 }

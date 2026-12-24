@@ -13,10 +13,16 @@ public class ControlPanel extends javax.swing.JPanel {
     /**
      * Creates new form ControlPanel
      */
-    public ControlPanel() {
-        initComponents();
-    }
-
+   public ControlPanel() {
+    initComponents();
+    speedSlider.setMinimum(1);
+    speedSlider.setMaximum(20);
+    speedSlider.setValue(3);
+    algochoice.setSelectedItem("Auto");
+}
+public void setRandomMode(boolean on) {
+    randomCheck.setSelected(on);
+}
     /**
      * This method is called from within the constructor to initialize the form.
      * WARNING: Do NOT modify this code. The content of this method is always
@@ -31,7 +37,6 @@ public class ControlPanel extends javax.swing.JPanel {
         stopBtn = new javax.swing.JButton();
         resetBtn = new javax.swing.JButton();
         spawnBtn = new javax.swing.JButton();
-        loadMapBtn = new javax.swing.JButton();
         removeBtn = new javax.swing.JButton();
         randomCheck = new javax.swing.JCheckBox();
         speedSlider = new javax.swing.JSlider();
@@ -40,6 +45,8 @@ public class ControlPanel extends javax.swing.JPanel {
         distination = new javax.swing.JButton();
         zoomInBtn = new javax.swing.JButton();
         zoomOutBtn = new javax.swing.JButton();
+        jLabel2 = new javax.swing.JLabel();
+        algochoice = new javax.swing.JComboBox<>();
 
         startBtn.setText("start");
         startBtn.addActionListener(new java.awt.event.ActionListener() {
@@ -66,13 +73,6 @@ public class ControlPanel extends javax.swing.JPanel {
         spawnBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 spawnBtnActionPerformed(evt);
-            }
-        });
-
-        loadMapBtn.setText("Load Map");
-        loadMapBtn.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                loadMapBtnActionPerformed(evt);
             }
         });
 
@@ -126,6 +126,15 @@ public class ControlPanel extends javax.swing.JPanel {
             }
         });
 
+        jLabel2.setText("ALGO");
+
+        algochoice.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Auto", "A*", "BFS" }));
+        algochoice.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                algochoiceActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout jPanel2Layout = new javax.swing.GroupLayout(jPanel2);
         jPanel2.setLayout(jPanel2Layout);
         jPanel2Layout.setHorizontalGroup(
@@ -159,21 +168,23 @@ public class ControlPanel extends javax.swing.JPanel {
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(distination)))
                 .addGap(6, 6, 6)
-                .addComponent(zoomOutBtn)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addComponent(loadMapBtn)
-                .addContainerGap(84, Short.MAX_VALUE))
+                .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(zoomOutBtn)
+                    .addGroup(jPanel2Layout.createSequentialGroup()
+                        .addComponent(jLabel2)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(algochoice, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(149, Short.MAX_VALUE))
         );
         jPanel2Layout.setVerticalGroup(
             jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel2Layout.createSequentialGroup()
-                .addContainerGap(30, Short.MAX_VALUE)
+                .addGap(30, 30, 30)
                 .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(startBtn)
                     .addComponent(stopBtn)
                     .addComponent(resetBtn)
                     .addComponent(spawnBtn)
-                    .addComponent(loadMapBtn)
                     .addComponent(removeBtn)
                     .addComponent(zoomInBtn)
                     .addComponent(zoomOutBtn))
@@ -183,7 +194,9 @@ public class ControlPanel extends javax.swing.JPanel {
                     .addComponent(speedSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(jLabel1)
                     .addComponent(startP)
-                    .addComponent(distination))
+                    .addComponent(distination)
+                    .addComponent(jLabel2, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(algochoice, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addGap(56, 56, 56))
         );
 
@@ -236,22 +249,10 @@ public class ControlPanel extends javax.swing.JPanel {
     }//GEN-LAST:event_startBtnActionPerformed
 
     private void speedSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_speedSliderStateChanged
-        if (listener != null) {
-            listener.onSpeedChanged(speedSlider.getValue());
-        }
-                speedSlider.setMinimum(1);    // Fastest: 1 tick per second (very slow)
-        speedSlider.setMaximum(20);   // Slowest: 20 ticks per second (very fast)
-        speedSlider.setValue(3);      // Default: 3 ticks per second (333ms)
+    if (listener != null) {
+        listener.onSpeedChanged(speedSlider.getValue());
+    }
     }//GEN-LAST:event_speedSliderStateChanged
-
-    private void loadMapBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_loadMapBtnActionPerformed
-        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
-        int returnVal = chooser.showOpenDialog(this);
-        if (returnVal == javax.swing.JFileChooser.APPROVE_OPTION) {
-            if (listener != null) {
-                listener.onLoadMap(chooser.getSelectedFile());
-            }}
-    }//GEN-LAST:event_loadMapBtnActionPerformed
 
     private void randomCheckActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_randomCheckActionPerformed
         if (listener != null) {
@@ -274,6 +275,12 @@ public class ControlPanel extends javax.swing.JPanel {
     private void zoomOutBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_zoomOutBtnActionPerformed
         if (listener != null) listener.onZoomOut();
     }//GEN-LAST:event_zoomOutBtnActionPerformed
+
+    private void algochoiceActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_algochoiceActionPerformed
+if (listener != null && algochoice.getSelectedItem() != null) {
+        listener.onAlgorithmChanged(algochoice.getSelectedItem().toString());
+    }
+    }//GEN-LAST:event_algochoiceActionPerformed
     // Add this at the class level
     private ControlActionListener listener;
 
@@ -283,10 +290,11 @@ public class ControlPanel extends javax.swing.JPanel {
     }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JComboBox<String> algochoice;
     private javax.swing.JButton distination;
     private javax.swing.JLabel jLabel1;
+    private javax.swing.JLabel jLabel2;
     private javax.swing.JPanel jPanel2;
-    private javax.swing.JButton loadMapBtn;
     private javax.swing.JCheckBox randomCheck;
     private javax.swing.JButton removeBtn;
     private javax.swing.JButton resetBtn;
