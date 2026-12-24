@@ -31,7 +31,10 @@ public class AppController implements ControlActionListener {
     
     // This is the single source of truth for speed!
     private int currentSpeed = 3; 
+private long lastRandomRecalc = 0;
+private static final int RANDOM_INTERVAL_MS = 10;       // speed
 
+private static final int RANDOM_RECALC_COOLDOWN_MS = 150; // avoid recalcs every tick
     // The different click modes
     private boolean isSpawnMode = false;
     private boolean isRemoveMode = false;
@@ -55,7 +58,7 @@ public class AppController implements ControlActionListener {
     }
 
     private void initMap() {
-        grid = new Grid(100, 100);
+        grid = new Grid(200, 100);
         
         // 2. Add some walls (e.g. a long wall to test)
         for (int i = 20; i <= 60; i++) grid.setObstacle(50, i, true);
@@ -132,44 +135,39 @@ public class AppController implements ControlActionListener {
     }
 
     // --- TIMERS & MOVEMENT ---
-   
-       @Override
-    public void onStart() {
-        X = robotX;
-        Y = robotY;
-        
-        if (movementTimer != null && movementTimer.isRunning()) return;
-        
-        // 1. Reset and start the chronometer
-        elapsedSeconds = 0.0;
-        startTimeMillis = System.currentTimeMillis();
-        
-        // Create a timer that fires every 10ms to update the clock
-        chronoTimer = new Timer(10, e -> {
-            long now = System.currentTimeMillis();
-            elapsedSeconds = (now - startTimeMillis) / 1000.0; // Convert to seconds
-           
-            mainFrame.getStatusBar().setChronoTime(elapsedSeconds); 
-        });
-        chronoTimer.start();
+   private long accumulatedMillis = 0;
+   @Override
+public void onStart() {
+    X = robotX;
+    Y = robotY;
 
-        // 2. Start the movement timer
-        mainFrame.getStatusBar().setStatus("MOVING");
-        int delay = 1000 / currentSpeed;
-        movementTimer = new Timer(delay, e -> moveRobotOneStep());
-        movementTimer.start();
-    }
+    if (movementTimer != null && movementTimer.isRunning()) return;
 
-    private void moveRobotOneStep() {
+    if (chronoTimer != null) chronoTimer.stop();
+    if (movementTimer != null) movementTimer.stop();
+
+    // Resume from accumulated time instead of resetting
+    startTimeMillis = System.currentTimeMillis() - accumulatedMillis;
+
+    chronoTimer = new Timer(10, e -> {
+        long now = System.currentTimeMillis();
+        elapsedSeconds = (now - startTimeMillis) / 1000.0;
+        mainFrame.getStatusBar().setChronoTime(elapsedSeconds);
+    });
+    chronoTimer.start();
+
+    mainFrame.getStatusBar().setStatus("MOVING");
+    int delay = 1000 / currentSpeed;
+    movementTimer = new Timer(delay, e -> moveRobotOneStep());
+    movementTimer.start();
+} 
+private void moveRobotOneStep() {
         if (currentPath == null || currentPath.size() <= 1) {
-            movementTimer.stop();
-            
-            // Stop the chronometer!
-            if (chronoTimer != null) chronoTimer.stop();
-            
-            mainFrame.getStatusBar().setStatus("Goal Reached!");
-            return;
-        }
+    movementTimer.stop();
+    if (chronoTimer != null) chronoTimer.stop();
+    mainFrame.getStatusBar().setStatus("Goal Reached!");
+    return;
+}
 
         currentPath.remove(0);
         Position nextPos = currentPath.get(0);
@@ -181,12 +179,14 @@ public class AppController implements ControlActionListener {
         updateView();
     }
         @Override
-    public void onStop() {
-        if (movementTimer != null) movementTimer.stop();
-        if (chronoTimer != null) chronoTimer.stop(); 
-        mainFrame.getStatusBar().setStatus("Stopped.");
+public void onStop() {
+    if (movementTimer != null) movementTimer.stop();
+    if (chronoTimer != null) {
+        accumulatedMillis = System.currentTimeMillis() - startTimeMillis;
+        chronoTimer.stop();
     }
-        
+    mainFrame.getStatusBar().setStatus("Stopped.");
+}        
     private void calculateAndUpdatePath() {
     updateObstacleCount();
     long startTime = System.nanoTime();
@@ -274,29 +274,33 @@ private void obstacleChanged(int x, int y, boolean nowWall) {
     private void updateView() {
         WorldState state = new WorldState(grid, robotX, robotY, currentPath, goalX, goalY);
         mainFrame.getGridPanel().setSnapshot(state);
+          mainFrame.getStatusBar().setRobotPos(robotX, robotY);
+    mainFrame.getStatusBar().setGoalPos(goalX, goalY);
     }
 
     // --- RANDOM MODE ---
-    @Override
-    public void onRandomModeToggled(boolean isOn) {
-        if (isOn) {
-            randomModeTimer = new Timer(10, e -> generateRandomObstacleChange());
-            randomModeTimer.start();
-        } else {
-            if (randomModeTimer != null) randomModeTimer.stop();
-        }
+  
+private void generateRandomObstacleChange() {
+    int x = random.nextInt(grid.getWidth());
+    int y = random.nextInt(grid.getHeight());
+    if ((x == robotX && y == robotY) || (x == goalX && y == goalY)) return;
+
+    boolean isCurrentlyObstacle = grid.isObstacle(x, y);
+    boolean newState = !isCurrentlyObstacle;
+    grid.setObstacle(x, y, newState);
+
+    long now = System.currentTimeMillis();
+
+    // Only recalculate path if cooldown passed OR if we directly hit the current path
+    boolean hitPath = pathContains(x, y);
+    if (hitPath || (now - lastRandomRecalc >= RANDOM_RECALC_COOLDOWN_MS)) {
+        lastRandomRecalc = now;
+        obstacleChanged(x, y, newState);
+    } else {
+        updateObstacleCount();
+        updateView();
     }
-
-    private void generateRandomObstacleChange() {
-        int x = random.nextInt(grid.getWidth());
-        int y = random.nextInt(grid.getHeight());
-        if ((x == robotX && y == robotY) || (x == goalX && y == goalY)) return;
-
-        boolean isCurrentlyObstacle = grid.isObstacle(x, y);
-        grid.setObstacle(x, y, !isCurrentlyObstacle);
-        obstacleChanged(x, y, !isCurrentlyObstacle);
-    }
-
+}
     // --- BUTTON HANDLERS ---
     @Override
     public void onSpawnObstacle() {
@@ -314,41 +318,56 @@ private void obstacleChanged(int x, int y, boolean nowWall) {
 
     
  
-    @Override
-    public void onReset() {
-        robotX=X;
-        robotY=Y;
-        if (movementTimer != null) movementTimer.stop();
-        if (randomModeTimer != null) randomModeTimer.stop();
-        turnOffAllModes();
+   @Override
+public void onReset() {
+    robotX = X;
+    robotY = Y;
 
-        // 1. Create a brand new empty grid
-        grid = new Grid(100, 100);
-        
-        // 2. Add back the default starting wall
-                for (int i = 20; i <= 60; i++) grid.setObstacle(50, i, true);
+    if (movementTimer != null) movementTimer.stop();
+    if (randomModeTimer != null) randomModeTimer.stop();
+    if (chronoTimer != null) chronoTimer.stop(); // 
 
+    elapsedSeconds = 0.0;                        // 
+    mainFrame.getStatusBar().setChronoTime(0.0); // 
 
-        // 3. IMPORTANT: Clear any walls that might be sitting on your custom Start/Goal
-        grid.setObstacle(robotX, robotY, false);
-        grid.setObstacle(goalX, goalY, false);
+    turnOffAllModes();
 
-        // 4. Recalculate the path from wherever the robot currently is
-        calculateAndUpdatePath();
-    }
+  
+    grid.setObstacle(robotX, robotY, false);
+    grid.setObstacle(goalX, goalY, false);
 
+    calculateAndUpdatePath();
+}
     @Override public void onLoadMap(File file) { }
     
-    @Override
-    public void onSpeedChanged(int value) { 
-        // FIXED: Update our memory of the speed so "Start" uses the right delay
-        this.currentSpeed = value;
-        
-        // If the robot is already moving, update the speed instantly
-        if (movementTimer != null) {
-            movementTimer.setDelay(1000 / currentSpeed);
-        }
+@Override
+public void onSpeedChanged(int value) {
+    this.currentSpeed = value;
+    if (movementTimer != null) {
+        movementTimer.setDelay(1000 / currentSpeed);
     }
+    // Also speed up/slow down random obstacle spawning
+    if (randomModeTimer != null) {
+        randomModeTimer.setDelay(10 / currentSpeed);
+    }
+}
+
+@Override
+public void onRandomModeToggled(boolean isOn) {
+    if (isOn) {
+        int delay = 1000 / currentSpeed; // use slider speed
+        if (randomModeTimer == null) {
+            randomModeTimer = new Timer(delay, e -> generateRandomObstacleChange());
+        } else {
+            randomModeTimer.setDelay(delay);
+        }
+        randomModeTimer.start();
+        mainFrame.getStatusBar().setStatus("RANDOM MODE: toggling obstacles...");
+    } else {
+        if (randomModeTimer != null) randomModeTimer.stop();
+        mainFrame.getStatusBar().setStatus("Random mode off.");
+    }
+}
     
     @Override
     public void onAlgorithmChanged(String algorithmName) {
